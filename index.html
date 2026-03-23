@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dimensionamento NBR 5410 - Edição Completa</title>
+    <style>
+        :root { --primary: #1a73e8; --secondary: #27ae60; --danger: #d93025; --bg: #f4f7f6; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: var(--bg); padding: 20px; color: #333; }
+        .container { max-width: 1100px; margin: auto; }
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-bottom: 25px; border-top: 5px solid var(--primary); }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 15px; }
+        label { display: block; font-weight: 600; font-size: 0.8em; margin-bottom: 5px; }
+        input, select { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; }
+        button { color: white; padding: 10px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2s; font-size: 0.85em; }
+        .btn-add { background: var(--secondary); width: 100%; margin-top: 10px; }
+        .btn-edit { background: var(--primary); padding: 4px 8px; margin-right: 5px; }
+        .btn-del { background: var(--danger); padding: 4px 8px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; background: white; font-size: 0.85em; }
+        th, td { padding: 8px; text-align: center; border: 1px solid #eee; }
+        th { background: #f8f9fa; color: var(--primary); }
+        .resumo { background: #eef2f7; padding: 10px; border-radius: 8px; margin-top: 10px; font-weight: bold; }
+        @media print { .no-print { display: none; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="card no-print">
+        <h2>1. Previsão de Cargas por Ambiente</h2>
+        <div class="grid">
+            <input type="hidden" id="amb_id">
+            <div><label>Nome:</label><input type="text" id="amb_nome"></div>
+            <div>
+                <label>Tipo:</label>
+                <select id="amb_tipo">
+                    <option value="sala_quarto">Sala / Dormitório</option>
+                    <option value="servico">Cozinha / Área / Lavand.</option>
+                    <option value="banheiro">Banheiro</option>
+                </select>
+            </div>
+            <div><label>Comp. (m):</label><input type="number" id="amb_L" step="0.1"></div>
+            <div><label>Larg. (m):</label><input type="number" id="amb_W" step="0.1"></div>
+        </div>
+        <button class="btn-add" id="btn_amb" onclick="salvarAmbiente()">ADICIONAR / ATUALIZAR AMBIENTE</button>
+        
+        <table id="tabAmbientes">
+            <thead>
+                <tr>
+                    <th>Ambiente</th>
+                    <th>Área/Perím.</th>
+                    <th>Ilum. (VA)</th>
+                    <th>TUGs (Qtd/VA)</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+        <div class="resumo" id="resumoTotal">Carga Total Estimada: 0 VA</div>
+    </div>
+
+    <div class="card">
+        <h2 style="border-color: #f39c12;">2. Quadro de Circuitos Terminais</h2>
+        <div class="grid no-print">
+            <input type="hidden" id="circ_id">
+            <div><label>Nº:</label><input type="number" id="circ_num"></div>
+            <div><label>Descrição:</label><input type="text" id="circ_desc"></div>
+            <div>
+                <label>Tipo:</label>
+                <select id="circ_tipo">
+                    <option value="ilum">Iluminação</option>
+                    <option value="forca">Tomadas (Força)</option>
+                </select>
+            </div>
+            <div><label>Pot. (VA):</label><input type="number" id="circ_pot"></div>
+            <div><label>V (V):</label><select id="circ_V"><option value="127">127</option><option value="220">220</option></select></div>
+            <div><label>Dist. (m):</label><input type="number" id="circ_dist"></div>
+            <div><label>Agrup. (k2):</label><input type="number" id="circ_k2" value="1.0"></div>
+        </div>
+        <button class="btn-add" style="background: #f39c12;" id="btn_circ" onclick="salvarCircuito()">SALVAR CIRCUITO TERMINAL</button>
+
+        <table id="tabCircuitos">
+            <thead>
+                <tr>
+                    <th>Circ.</th>
+                    <th>Descrição</th>
+                    <th>Pot. (VA)</th>
+                    <th>$I_B$ (A)</th>
+                    <th>$I_{Bc}$ (A)</th>
+                    <th>Cabo ($mm^2$)</th>
+                    <th class="no-print">Ações</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let ambientes = [];
+    let circuitos = [];
+    const TABELA_36 = [{s:1.5, i:17.5}, {s:2.5, i:24}, {s:4, i:32}, {s:6, i:41}, {s:10, i:57}];
+
+    // --- FUNÇÕES DE AMBIENTE ---
+    function salvarAmbiente() {
+        const id = document.getElementById('amb_id').value;
+        const dados = {
+            id: id || Date.now(),
+            nome: document.getElementById('amb_nome').value,
+            tipo: document.getElementById('amb_tipo').value,
+            L: parseFloat(document.getElementById('amb_L').value),
+            W: parseFloat(document.getElementById('amb_W').value)
+        };
+
+        if(!dados.nome || isNaN(dados.L)) return;
+
+        // Cálculos NBR 5410 [cite: 15, 16, 23, 26, 35, 37]
+        const area = dados.L * dados.W;
+        const perim = 2 * (dados.L + dados.W);
+        dados.areaPerim = `${area.toFixed(2)}m² / ${perim.toFixed(2)}m`;
+        dados.ilum = (area <= 6) ? 100 : 100 + (Math.floor((area - 6) / 4) * 60);
+
+        let tugQtd = 0, tugVA = 0;
+        if (dados.tipo === "servico") {
+            tugQtd = Math.ceil(perim / 3.5); if(tugQtd < 2) tugQtd = 2;
+            for(let i=1; i<=tugQtd; i++) tugVA += (i <= 3) ? 600 : 100;
+        } else if (dados.tipo === "banheiro") {
+            tugQtd = 1; tugVA = 600;
+        } else {
+            tugQtd = Math.ceil(perim / 5); if(tugQtd === 0) tugQtd = 1;
+            tugVA = tugQtd * 100;
+        }
+        dados.tug = `${tugQtd} tom / ${tugVA}VA`;
+
+        if(id) {
+            const index = ambientes.findIndex(a => a.id == id);
+            ambientes[index] = dados;
+        } else {
+            ambientes.push(dados);
+        }
+        
+        limparCamposAmb();
+        renderAmbientes();
+    }
+
+    function editarAmbiente(id) {
+        const a = ambientes.find(amb => amb.id == id);
+        document.getElementById('amb_id').value = a.id;
+        document.getElementById('amb_nome').value = a.nome;
+        document.getElementById('amb_tipo').value = a.tipo;
+        document.getElementById('amb_L').value = a.L;
+        document.getElementById('amb_W').value = a.W;
+    }
+
+    function excluirAmbiente(id) {
+        ambientes = ambientes.filter(a => a.id != id);
+        renderAmbientes();
+    }
+
+    function renderAmbientes() {
+        const tbody = document.querySelector("#tabAmbientes tbody");
+        tbody.innerHTML = "";
+        let total = 0;
+        ambientes.forEach(a => {
+            total += a.ilum + parseInt(a.tug.split('/')[1]);
+            tbody.innerHTML += `<tr><td>${a.nome}</td><td>${a.areaPerim}</td><td>${a.ilum}</td><td>${a.tug}</td>
+                <td><button class="btn-edit" onclick="editarAmbiente(${a.id})">Edit</button>
+                <button class="btn-del" onclick="excluirAmbiente(${a.id})">X</button></td></tr>`;
+        });
+        document.getElementById('resumoTotal').innerText = `Carga Total Estimada: ${total} VA`;
+    }
+
+    // --- FUNÇÕES DE CIRCUITO ---
+    function salvarCircuito() {
+        const id = document.getElementById('circ_id').value;
+        const c = {
+            id: id || Date.now(),
+            num: document.getElementById('circ_num').value,
+            desc: document.getElementById('circ_desc').value,
+            tipo: document.getElementById('circ_tipo').value,
+            pot: parseFloat(document.getElementById('circ_pot').value),
+            V: parseFloat(document.getElementById('circ_V').value),
+            dist: parseFloat(document.getElementById('circ_dist').value),
+            k2: parseFloat(document.getElementById('circ_k2').value)
+        };
+
+        if(!c.num || isNaN(c.pot)) return;
+
+        // Dimensionamento [cite: 172, 186, 204, 230, 236]
+        const Ib = c.pot / c.V;
+        const Ibc = Ib / c.k2;
+        let sc1 = TABELA_36.find(tab => tab.i >= Ibc)?.s || 16;
+        let sc2 = (2 * 0.0172 * c.dist * Ib) / (c.V * 0.04);
+        const min = (c.tipo === "ilum") ? 1.5 : 2.5;
+        let final = Math.max(sc1, sc2, min);
+        const padrao = [1.5, 2.5, 4, 6, 10];
+        c.cabo = padrao.find(p => p >= final) || final;
+        c.Ib = Ib.toFixed(2);
+        c.Ibc = Ibc.toFixed(2);
+
+        if(id) {
+            const index = circuitos.findIndex(circ => circ.id == id);
+            circuitos[index] = c;
+        } else {
+            circuitos.push(c);
+        }
+        limparCamposCirc();
+        renderCircuitos();
+    }
+
+    function editarCircuito(id) {
+        const c = circuitos.find(circ => circ.id == id);
+        document.getElementById('circ_id').value = c.id;
+        document.getElementById('circ_num').value = c.num;
+        document.getElementById('circ_desc').value = c.desc;
+        document.getElementById('circ_tipo').value = c.tipo;
+        document.getElementById('circ_pot').value = c.pot;
+        document.getElementById('circ_V').value = c.V;
+        document.getElementById('circ_dist').value = c.dist;
+        document.getElementById('circ_k2').value = c.k2;
+    }
+
+    function excluirCircuito(id) {
+        circuitos = circuitos.filter(c => c.id != id);
+        renderCircuitos();
+    }
+
+    function renderCircuitos() {
+        const tbody = document.querySelector("#tabCircuitos tbody");
+        tbody.innerHTML = "";
+        circuitos.forEach(c => {
+            tbody.innerHTML += `<tr><td>${c.num}</td><td>${c.desc}</td><td>${c.pot}</td><td>${c.Ib}</td><td>${c.Ibc}</td>
+                <td style="font-weight:bold; color:var(--secondary)">${c.cabo} mm²</td>
+                <td class="no-print"><button class="btn-edit" onclick="editarCircuito(${c.id})">E</button>
+                <button class="btn-del" onclick="excluirCircuito(${c.id})">X</button></td></tr>`;
+        });
+    }
+
+    function limparCamposAmb() { document.querySelectorAll('.card:first-child input').forEach(i => i.value = ""); document.getElementById('amb_tipo').value = "sala_quarto"; }
+    function limparCamposCirc() { document.querySelectorAll('.card:nth-child(2) input').forEach(i => i.value = ""); document.getElementById('circ_k2').value = "1.0"; }
+</script>
+
+</body>
+</html>
